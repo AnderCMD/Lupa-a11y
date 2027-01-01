@@ -1,0 +1,80 @@
+# Mapa del código con graphify (https://github.com/Graphify-Labs/graphify).
+# En cada push vuelve a generarlo y lo publica en la rama `graphify`, que siempre
+# tiene un solo commit: la copia anterior se reemplaza, no se acumula.
+# Analiza el código localmente: no usa ninguna IA ni clave de API.
+name: graphify
+
+on:
+  push:
+    branches: [main, master, prod, dev]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: graphify
+  cancel-in-progress: true
+
+jobs:
+  graph:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Instalar graphify
+        run: pip install "graphifyy==0.9.140"
+
+      - name: Recuperar la copia publicada
+        env:
+          TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          # Sirve de base para conservar lo que graphify haya analizado con IA.
+          set -euo pipefail
+          rm -rf graphify-out
+          url="https://x-access-token:${TOKEN}@github.com/${REPO}.git"
+          refs=$(git ls-remote "$url" refs/heads/graphify)
+          if [ -n "$refs" ]; then
+            git fetch -q --depth 1 "$url" graphify
+            git archive FETCH_HEAD graphify-out | tar x
+          fi
+
+      - name: Generar el grafo
+        env:
+          GRAPHIFY_NO_BACKUP: "1"
+          GRAPHIFY_QUERY_LOG_DISABLE: "1"
+        run: |
+          set -o pipefail
+          if ! graphify update . --force 2>&1 | tee "$RUNNER_TEMP/graphify.log"; then
+            grep -q "No code files found" "$RUNNER_TEMP/graphify.log"
+          fi
+
+      - name: Publicar en la rama graphify (reemplaza la anterior)
+        env:
+          TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ ! -f graphify-out/graph.json ]; then echo "No hay código que mapear"; exit 0; fi
+          out="$RUNNER_TEMP/publicar"
+          mkdir -p "$out/graphify-out"
+          for f in graph.json graph.html GRAPH_REPORT.md .graphify_labels.json .graphify_labels.json.sig; do
+            if [ -f "graphify-out/$f" ]; then cp "graphify-out/$f" "$out/graphify-out/"; fi
+          done
+          # Evita que Vercel intente desplegar esta rama.
+          echo '{"git":{"deploymentEnabled":false}}' > "$out/vercel.json"
+          cd "$out"
+          git init -q -b graphify
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A -f
+          git commit -qm "graphify: grafo de ${GITHUB_REF_NAME}@${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${TOKEN}@github.com/${REPO}.git" graphify

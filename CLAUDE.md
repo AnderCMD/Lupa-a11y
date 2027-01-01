@@ -36,4 +36,4 @@ Si tocas el empaquetado, la activación o la UI: `npm run test:integration` (VS 
 
 ## Grafo de conocimiento
 
-`graphify-out/` tiene el grafo del repositorio (`GRAPH_REPORT.md`, `graph.json`, `graph.html`). Para preguntas de arquitectura, consúltalo primero (`graphify query "..."`) y regenéralo con `/graphify . --update` tras cambios grandes.
+`graphify-out/` tiene el grafo del repositorio (`GRAPH_REPORT.md`, `graph.json`, `graph.html`). Para preguntas de arquitectura, consúltalo primero (`graphify query "..."`) y regenéralo con `/graphify . --update` tras cambios grandes. `graphify-out/` no se versiona: el CI publica la copia al día en la rama `graphify` (`git fetch origin graphify && git restore --source=origin/graphify -- graphify-out`).
